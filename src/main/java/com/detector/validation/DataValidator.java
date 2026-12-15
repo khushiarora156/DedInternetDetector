@@ -71,11 +71,11 @@ public class DataValidator {
     private static void validateActivityMetrics(AccountActivity activity,
                                                 List<String> errors,
                                                 List<String> warnings) {
-        if (activity.getAverageLikes() < 0) {
-            errors.add("Average likes cannot be negative.");
+        if (!Double.isFinite(activity.getAverageLikes()) || activity.getAverageLikes() < 0) {
+            errors.add("Average likes must be finite and non-negative.");
         }
-        if (activity.getAverageComments() < 0) {
-            errors.add("Average comments cannot be negative.");
+        if (!Double.isFinite(activity.getAverageComments()) || activity.getAverageComments() < 0) {
+            errors.add("Average comments must be finite and non-negative.");
         }
         if (activity.getRepeatedComments() < 0) {
             errors.add("Repeated comments cannot be negative.");

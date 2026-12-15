@@ -66,4 +66,14 @@ public class DataValidatorTest {
         assertFalse(DataValidator.isNonNegativeDouble("-3.14"));
         assertFalse(DataValidator.isNonNegativeDouble("xyz"));
     }
+
+    @Test
+    @DisplayName("Should reject blank or out-of-range account identifiers")
+    void testBlankAndShortIdentifiers() {
+        SocialMediaAccount blankUser = new SocialMediaAccount();
+        ValidationResult res = DataValidator.validateAccount(blankUser);
+        assertFalse(res.isValid());
+        assertTrue(res.getFormattedErrors().contains("Account ID cannot be blank"));
+        assertTrue(res.getFormattedErrors().contains("Username cannot be blank"));
+    }
 }

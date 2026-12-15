@@ -76,4 +76,21 @@ public class AccountTest {
         AccountActivity zeroComments = new AccountActivity(10, 5, 0, 0, 0);
         assertEquals(0.0, zeroComments.getRepetitiveCommentRatio(), 0.001);
     }
+
+    @Test
+    void validatorRejectsNonFiniteActivityMetrics() {
+        for (double value : new double[] { Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY }) {
+            assertFalse(acceptsMetrics(value, 0));
+            assertFalse(acceptsMetrics(0, value));
+        }
+    }
+
+    private boolean acceptsMetrics(double likes, double comments) {
+        try {
+            testAccount.setActivity(new AccountActivity(likes, comments, 0, 0, 0));
+            return com.detector.validation.DataValidator.validateAccount(testAccount).isValid();
+        } catch (IllegalArgumentException rejectedByModel) {
+            return false;
+        }
+    }
 }

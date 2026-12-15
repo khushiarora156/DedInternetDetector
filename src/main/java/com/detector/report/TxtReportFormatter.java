@@ -37,6 +37,10 @@ public class TxtReportFormatter {
                 summary.getMediumRiskCount(), summary.getMediumRiskPercentage()));
         sb.append(String.format("  [LOW RISK]    (00 - 29 pts)  : %3d accounts (%.1f%%)%n",
                 summary.getLowRiskCount(), summary.getLowRiskPercentage()));
+        sb.append(String.format("  Suspicious (Medium + High)   : %3d accounts (%.1f%%)%n",
+                summary.getSuspiciousCount(), summary.getSuspiciousPercentage()));
+        sb.append(String.format("  Score Statistics             : Avg = %.2f | Min = %d | Max = %d%n",
+                summary.getAverageScore(), summary.getMinScore(), summary.getMaxScore()));
         sb.append(System.lineSeparator());
 
         sb.append("--------------------------------------------------------------------------------").append(System.lineSeparator());
