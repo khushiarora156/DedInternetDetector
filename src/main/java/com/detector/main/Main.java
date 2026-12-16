@@ -1,6 +1,7 @@
 package com.detector.main;
 
 import com.detector.analysis.DetectionRule;
+import com.detector.analysis.RuleExecutionAudit;
 import com.detector.analytics.RiskDistributionSummary;
 import com.detector.analytics.RiskStatisticsCalculator;
 import com.detector.input.CSVReader;
@@ -14,6 +15,7 @@ import com.detector.validation.ValidationResult;
 
 import java.io.File;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 import java.util.Scanner;
@@ -32,7 +34,11 @@ public class Main {
     private final Scanner scanner;
 
     public Main() {
-        this.analysisService = new AnalysisService();
+        this(true);
+    }
+
+    public Main(boolean databaseEnabled) {
+        this.analysisService = new AnalysisService(databaseEnabled);
         this.csvReader = new CSVReader();
         this.scanner = new Scanner(System.in);
         this.manualInput = new ManualInput(scanner);
@@ -45,67 +51,112 @@ public class Main {
     }
 
     /**
-     * Main application loop.
+     * Main application loop with automatic startup loading and safe resource cleanup.
      */
     public void run() {
         printBanner();
+        loadSavedAccountsAtStartup();
         boolean running = true;
 
-        while (running) {
-            printMenu();
-            System.out.print("Enter your choice (1-12): ");
-            String input = scanner.nextLine().trim();
+        try {
+            while (running) {
+                printMenu();
+                System.out.print("Enter your choice (1-15): ");
+                String input = readLineSafe();
+                if (input == null) {
+                    System.out.println("\n[*] Input stream closed. Exiting application.");
+                    break;
+                }
 
-            System.out.println();
-            switch (input) {
-                case "1":
-                    handleAddAccountManually();
-                    break;
-                case "2":
-                    handleImportCsv();
-                    break;
-                case "3":
-                    handleViewAllAccounts();
-                    break;
-                case "4":
-                    handleSearchAccountById();
-                    break;
-                case "5":
-                    handleAnalyzeSequential();
-                    break;
-                case "6":
-                    handleAnalyzeParallel();
-                    break;
-                case "7":
-                    handleViewRankedAccounts();
-                    break;
-                case "8":
-                    handleViewHighRiskAccounts();
-                    break;
-                case "9":
-                    handleGenerateCsvReport();
-                    break;
-                case "10":
-                    handleGenerateTxtReport();
-                    break;
-                case "11":
-                    handleViewDetectionRules();
-                    break;
-                case "12":
-                    running = false;
-                    System.out.println("=================================================");
-                    System.out.println("  Thank you for using Dead Internet Detector.   ");
-                    System.out.println("  Stay vigilant against automated manipulation!  ");
-                    System.out.println("=================================================");
-                    break;
-                default:
-                    System.out.println("[!] Invalid choice. Please enter a number between 1 and 12.");
-            }
+                System.out.println();
+                switch (input) {
+                    case "1":
+                        handleAddAccountManually();
+                        break;
+                    case "2":
+                        handleImportCsv();
+                        break;
+                    case "3":
+                        handleViewAllAccounts();
+                        break;
+                    case "4":
+                        handleSearchAccountById();
+                        break;
+                    case "5":
+                        handleUpdateAccount();
+                        break;
+                    case "6":
+                        handleDeleteAccount();
+                        break;
+                    case "7":
+                        handleAnalyzeSequential();
+                        break;
+                    case "8":
+                        handleAnalyzeParallel();
+                        break;
+                    case "9":
+                        handleViewAnalysisStatistics();
+                        break;
+                    case "10":
+                        handleViewRankedAccounts();
+                        break;
+                    case "11":
+                        handleViewHighRiskAccounts();
+                        break;
+                    case "12":
+                        handleGenerateCsvReport();
+                        break;
+                    case "13":
+                        handleGenerateTxtReport();
+                        break;
+                    case "14":
+                        handleViewDetectionRules();
+                        break;
+                    case "15":
+                        running = false;
+                        System.out.println("=================================================");
+                        System.out.println("  Thank you for using Dead Internet Detector.   ");
+                        System.out.println("  Stay vigilant against automated manipulation!  ");
+                        System.out.println("=================================================");
+                        break;
+                    default:
+                        System.out.println("[!] Invalid choice. Please enter a number between 1 and 15.");
+                }
 
-            if (running) {
-                System.out.println("\nPress [ENTER] to return to the menu...");
-                scanner.nextLine();
+                if (running) {
+                    System.out.println("\nPress [ENTER] to return to the menu...");
+                    if (readLineSafe() == null) {
+                        break;
+                    }
+                }
             }
+        } finally {
+            scanner.close();
+        }
+    }
+
+    private String readLineSafe() {
+        if (!scanner.hasNextLine()) {
+            return null;
+        }
+        return scanner.nextLine().trim();
+    }
+
+    private void loadSavedAccountsAtStartup() {
+        if (!analysisService.getAccountManager().isDatabaseEnabled()) {
+            System.out.println("[*] Running in in-memory mode (database disabled).");
+            return;
+        }
+
+        try {
+            int loaded = analysisService.loadAccountsFromDatabase();
+            System.out.printf("[✓] Connected to MySQL. Loaded %d account(s) into memory collections.%n", loaded);
+            if (loaded == 0) {
+                System.out.println("[*] Database table is currently empty. Use Option 2 to import CSV data or Option 1 to add an account.");
+            }
+        } catch (SQLException e) {
+            System.out.printf("[!] Could not connect to MySQL database: %s%n", e.getMessage());
+            System.out.println("[*] Make sure MySQL 8.0 is running, database_setup.sql was executed, and db.properties (or DB_USER/DB_PASSWORD) is configured.");
         }
     }
 
@@ -124,14 +175,17 @@ public class Main {
         System.out.println(" 2. Import Accounts from CSV");
         System.out.println(" 3. View All Accounts");
         System.out.println(" 4. Search Account by ID");
-        System.out.println(" 5. Analyze All Accounts");
-        System.out.println(" 6. Analyze Accounts in Parallel");
-        System.out.println(" 7. View Ranked Accounts");
-        System.out.println(" 8. View High-Risk Accounts");
-        System.out.println(" 9. Generate CSV Report");
-        System.out.println("10. Generate TXT Report");
-        System.out.println("11. View Detection Rules");
-        System.out.println("12. Exit");
+        System.out.println(" 5. Update Account");
+        System.out.println(" 6. Delete Account");
+        System.out.println(" 7. Analyze All Accounts (Sequential)");
+        System.out.println(" 8. Analyze Accounts in Parallel");
+        System.out.println(" 9. View Analysis Statistics");
+        System.out.println("10. View Ranked Accounts");
+        System.out.println("11. View High-Risk Accounts");
+        System.out.println("12. Generate CSV Report");
+        System.out.println("13. Generate TXT Report");
+        System.out.println("14. View Detection Rules");
+        System.out.println("15. Exit");
         System.out.println("========================================");
     }
 
@@ -145,7 +199,7 @@ public class Main {
 
         ValidationResult result = analysisService.registerAccount(account);
         if (result.isValid()) {
-            System.out.printf("[✓] Account '@%s' (ID: %s) successfully registered!%n",
+            System.out.printf("[✓] Account '@%s' (ID: %s) successfully registered and saved!%n",
                     account.getUsername(), account.getAccountId());
         } else {
             System.out.printf("[!] Could not register account: %s%n", result.getFormattedErrors());
@@ -154,14 +208,17 @@ public class Main {
 
     private void handleImportCsv() {
         System.out.printf("Enter CSV file path [default: %s]: ", DEFAULT_CSV_PATH);
-        String inputPath = scanner.nextLine().trim();
+        String inputPath = readLineSafe();
+        if (inputPath == null) {
+            return;
+        }
         if (inputPath.isEmpty()) {
             inputPath = DEFAULT_CSV_PATH;
         }
 
         File file = new File(inputPath);
-        if (!file.exists()) {
-            System.out.printf("[!] File not found: %s%n", file.getAbsolutePath());
+        if (!file.exists() || file.isDirectory()) {
+            System.out.printf("[!] Valid CSV file not found: %s%n", file.getAbsolutePath());
             return;
         }
 
@@ -169,24 +226,21 @@ public class Main {
             System.out.printf("[*] Reading accounts from '%s'...%n", file.getName());
             CSVReader.CSVImportResult importResult = csvReader.readAccountsFromCSV(file);
 
-            int registeredCount = 0;
-            int duplicateCount = 0;
-
-            for (SocialMediaAccount acc : importResult.getAccounts()) {
-                ValidationResult reg = analysisService.registerAccount(acc);
-                if (reg.isValid()) {
-                    registeredCount++;
-                } else {
-                    duplicateCount++;
-                }
-            }
+            int parsedCount = importResult.getSuccessCount();
+            int registeredCount = analysisService.importAccounts(importResult.getAccounts());
+            int skippedCount = parsedCount - registeredCount;
 
             System.out.println("\n---------------- CSV IMPORT SUMMARY ----------------");
             System.out.printf("  Lines Processed      : %d%n", importResult.getTotalLinesProcessed());
-            System.out.printf("  Parsed Successfully  : %d%n", importResult.getSuccessCount());
+            System.out.printf("  Parsed Successfully  : %d%n", parsedCount);
             System.out.printf("  Registered (New)     : %d%n", registeredCount);
-            System.out.printf("  Duplicates Skipped   : %d%n", duplicateCount);
+            System.out.printf("  Duplicates / Skipped : %d%n", skippedCount);
             System.out.printf("  Malformed / Failed   : %d%n", importResult.getFailureCount());
+
+            String dbError = analysisService.getAccountManager().getLastDatabaseError();
+            if (dbError != null && !dbError.isEmpty()) {
+                System.out.printf("%n[!] Database Error During Import: %s%n", dbError);
+            }
 
             if (importResult.hasErrors()) {
                 System.out.println("\n[!] Parsing Issues Encountered:");
@@ -197,7 +251,7 @@ public class Main {
             System.out.println("----------------------------------------------------");
 
         } catch (IOException e) {
-            System.out.printf("[!] Error reading CSV file: %s%n", e.getMessage());
+            System.out.printf("[!] Error importing CSV file: %s%n", e.getMessage());
         }
     }
 
@@ -230,8 +284,8 @@ public class Main {
 
     private void handleSearchAccountById() {
         System.out.print("Enter Account ID to search: ");
-        String searchId = scanner.nextLine().trim();
-        if (searchId.isEmpty()) {
+        String searchId = readLineSafe();
+        if (searchId == null || searchId.isEmpty()) {
             System.out.println("[!] Account ID cannot be blank.");
             return;
         }
@@ -273,9 +327,84 @@ public class Main {
             }
         } else {
             System.out.println("---------------- Analysis Status ---------------");
-            System.out.println("  (Account has not been analyzed yet. Run option 5 or 6).");
+            System.out.println("  (Account has not been analyzed yet. Run option 7 or 8).");
         }
         System.out.println("=================================================");
+    }
+
+    private void handleUpdateAccount() {
+        if (analysisService.getAccountCount() == 0) {
+            System.out.println("[!] No accounts available to update.");
+            return;
+        }
+
+        System.out.print("Enter Account ID to update: ");
+        String accountId = readLineSafe();
+        if (accountId == null || accountId.isEmpty()) {
+            System.out.println("[!] Account ID cannot be blank.");
+            return;
+        }
+
+        Optional<SocialMediaAccount> found = analysisService.getAccountManager().findAccountById(accountId);
+        if (found.isEmpty()) {
+            System.out.printf("[!] No account found with ID '%s'.%n", accountId);
+            return;
+        }
+
+        SocialMediaAccount updated = manualInput.promptForUpdatedAccount(found.get());
+        if (updated == null) {
+            return;
+        }
+
+        ValidationResult result = analysisService.updateAccount(updated);
+        if (result.isValid()) {
+            System.out.printf("[✓] Account '@%s' (ID: %s) successfully updated and saved!%n",
+                    updated.getUsername(), updated.getAccountId());
+        } else {
+            System.out.printf("[!] Could not update account: %s%n", result.getFormattedErrors());
+        }
+    }
+
+    private void handleDeleteAccount() {
+        if (analysisService.getAccountCount() == 0) {
+            System.out.println("[!] No accounts available to delete.");
+            return;
+        }
+
+        System.out.print("Enter Account ID to delete: ");
+        String accountId = readLineSafe();
+        if (accountId == null || accountId.isEmpty()) {
+            System.out.println("[!] Account ID cannot be blank.");
+            return;
+        }
+
+        Optional<SocialMediaAccount> found = analysisService.getAccountManager().findAccountById(accountId);
+        if (found.isEmpty()) {
+            System.out.printf("[!] No account found with ID '%s'.%n", accountId);
+            return;
+        }
+
+        SocialMediaAccount target = found.get();
+        System.out.printf("Confirm deletion of '@%s' (ID: %s)? (y/n): ",
+                target.getUsername(), target.getAccountId());
+        String confirm = readLineSafe();
+        if (confirm == null || (!confirm.equalsIgnoreCase("y") && !confirm.equalsIgnoreCase("yes"))) {
+            System.out.println("[*] Deletion cancelled.");
+            return;
+        }
+
+        boolean deleted = analysisService.deleteAccount(target.getAccountId());
+        if (deleted) {
+            System.out.printf("[✓] Account '@%s' (ID: %s) deleted from MySQL and memory.%n",
+                    target.getUsername(), target.getAccountId());
+        } else {
+            String dbErr = analysisService.getAccountManager().getLastDatabaseError();
+            if (dbErr != null && !dbErr.isEmpty()) {
+                System.out.printf("[!] Could not delete account '%s' from MySQL: %s%n", target.getAccountId(), dbErr);
+            } else {
+                System.out.printf("[!] Could not delete account '%s'.%n", target.getAccountId());
+            }
+        }
     }
 
     private void handleAnalyzeSequential() {
@@ -302,7 +431,10 @@ public class Main {
         int defaultThreads = Math.min(Runtime.getRuntime().availableProcessors(), analysisService.getAccountCount());
         System.out.printf("Enter number of worker threads [default: %d, available CPUs: %d]: ",
                 defaultThreads, Runtime.getRuntime().availableProcessors());
-        String threadInput = scanner.nextLine().trim();
+        String threadInput = readLineSafe();
+        if (threadInput == null) {
+            return;
+        }
 
         int threads = defaultThreads;
         if (!threadInput.isEmpty()) {
@@ -328,11 +460,62 @@ public class Main {
         RiskDistributionSummary summary = RiskStatisticsCalculator.calculateSummary(results);
 
         System.out.println("\n---------------- QUICK SUMMARY ----------------");
-        System.out.printf("  HIGH RISK   (Score 60-100) : %d%n", summary.getHighRiskCount());
-        System.out.printf("  MEDIUM RISK (Score 30-59)  : %d%n", summary.getMediumRiskCount());
-        System.out.printf("  LOW RISK    (Score 00-29)  : %d%n", summary.getLowRiskCount());
-        System.out.println("  (Use Option 7 to view ranked accounts or Option 8 for high-risk details)");
+        System.out.printf("  Accounts Analyzed          : %d%n", summary.getTotalAccounts());
+        System.out.printf("  HIGH RISK   (Score 60-100) : %d (%.1f%%)%n",
+                summary.getHighRiskCount(), summary.getHighRiskPercentage());
+        System.out.printf("  MEDIUM RISK (Score 30-59)  : %d (%.1f%%)%n",
+                summary.getMediumRiskCount(), summary.getMediumRiskPercentage());
+        System.out.printf("  LOW RISK    (Score 00-29)  : %d (%.1f%%)%n",
+                summary.getLowRiskCount(), summary.getLowRiskPercentage());
+        System.out.printf("  Average / Min / Max Score  : %.2f / %d / %d%n",
+                summary.getAverageScore(), summary.getMinScore(), summary.getMaxScore());
+        System.out.println("  (Use Option 9 for full statistics, Option 10 for ranked list, Option 11 for high-risk)");
         System.out.println("-----------------------------------------------");
+    }
+
+    private void handleViewAnalysisStatistics() {
+        List<AnalysisResult> results = ensureAnalysisDone();
+        if (results == null || results.isEmpty()) {
+            return;
+        }
+
+        RiskDistributionSummary summary = RiskStatisticsCalculator.calculateSummary(results);
+        List<RuleExecutionAudit> audits = RiskStatisticsCalculator.calculateRuleAudits(
+                results, analysisService.getActiveRules());
+        double avgRulesTriggered = RiskStatisticsCalculator.calculateAverageTriggeredRules(results);
+        String topRule = RiskStatisticsCalculator.findMostTriggeredRule(audits);
+        String mode = analysisService.wasLastAnalysisParallel() ? "Parallel (ExecutorService)" : "Sequential";
+
+        System.out.println("================================================================================");
+        System.out.println("                        ANALYSIS STATISTICS & AUDIT SUMMARY                     ");
+        System.out.println("================================================================================");
+        System.out.printf("  Execution Mode            : %s (%d ms)%n",
+                mode, analysisService.getLastAnalysisDurationMs());
+        System.out.printf("  Total Accounts Analyzed   : %d%n", summary.getTotalAccounts());
+        System.out.printf("  High Risk   (60 - 100)    : %d (%.1f%%)%n",
+                summary.getHighRiskCount(), summary.getHighRiskPercentage());
+        System.out.printf("  Medium Risk (30 - 59)     : %d (%.1f%%)%n",
+                summary.getMediumRiskCount(), summary.getMediumRiskPercentage());
+        System.out.printf("  Low Risk    (00 - 29)     : %d (%.1f%%)%n",
+                summary.getLowRiskCount(), summary.getLowRiskPercentage());
+        System.out.printf("  Suspicious (Med + High)   : %d (%.1f%%)%n",
+                summary.getSuspiciousCount(), summary.getSuspiciousPercentage());
+        System.out.printf("  Average Risk Score        : %.2f / 100%n", summary.getAverageScore());
+        System.out.printf("  Score Range (Min - Max)   : %d - %d%n", summary.getMinScore(), summary.getMaxScore());
+        System.out.printf("  Avg Rules Triggered/Acct  : %.2f%n", avgRulesTriggered);
+        System.out.printf("  Most Triggered Rule       : %s%n", topRule);
+        System.out.println("--------------------------------------------------------------------------------");
+        System.out.printf("%-26s | %-8s | %-10s | %-12s%n",
+                "RULE NAME", "TRIGGERS", "RATE (%)", "TOTAL POINTS");
+        System.out.println("--------------------------------------------------------------------------------");
+        for (RuleExecutionAudit audit : audits) {
+            System.out.printf("%-26s | %8d | %9.1f%% | %12d%n",
+                    audit.getRuleName(),
+                    audit.getTriggerCount(),
+                    audit.getTriggerRate(),
+                    audit.getTotalRiskPointsContributed());
+        }
+        System.out.println("================================================================================");
     }
 
     private void handleViewRankedAccounts() {
@@ -431,8 +614,8 @@ public class Main {
         }
 
         List<AnalysisResult> results = analysisService.getLastAnalysisResults();
-        if (results.isEmpty()) {
-            System.out.println("[*] Accounts have not been analyzed yet. Running sequential analysis now...");
+        if (results.isEmpty() || results.size() != analysisService.getAccountCount()) {
+            System.out.println("[*] Running sequential analysis to refresh results...");
             return analysisService.analyzeAllSequential();
         }
         return results;
