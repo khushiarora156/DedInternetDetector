@@ -23,7 +23,9 @@ public class CsvReportFormatter {
 
         if (results != null) {
             for (AnalysisResult r : results) {
-                sb.append(formatRow(r)).append(System.lineSeparator());
+                if (r != null) {
+                    sb.append(formatRow(r)).append(System.lineSeparator());
+                }
             }
         }
 
@@ -34,6 +36,9 @@ public class CsvReportFormatter {
      * Formats an individual AnalysisResult into a CSV row.
      */
     public String formatRow(AnalysisResult r) {
+        if (r == null) {
+            return "";
+        }
         String rules = String.join(" | ", r.getTriggeredRules());
         String explanations = String.join(" | ", r.getExplanations()).replace("\"", "\"\"");
 
