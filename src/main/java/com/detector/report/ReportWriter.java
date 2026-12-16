@@ -1,9 +1,11 @@
 package com.detector.report;
 
 import java.io.File;
-import java.io.FileWriter;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
@@ -34,11 +36,21 @@ public class ReportWriter {
      * @throws IOException if writing fails
      */
     public File writeReport(String filename, String content) throws IOException {
+        if (filename == null || filename.trim().isEmpty()) {
+            throw new IllegalArgumentException("Report filename cannot be null or empty.");
+        }
         ensureOutputDirectoryExists();
-        File targetFile = new File(outputDirectory, filename);
+        File dir = new File(outputDirectory);
+        if (!dir.exists() || !dir.isDirectory()) {
+            throw new IOException("Reports output directory is not accessible: " + dir.getAbsolutePath());
+        }
 
-        try (PrintWriter writer = new PrintWriter(new FileWriter(targetFile))) {
-            writer.print(content);
+        File targetFile = new File(dir, filename.trim());
+        String safeContent = (content != null) ? content : "";
+
+        try (PrintWriter writer = new PrintWriter(
+                new OutputStreamWriter(new FileOutputStream(targetFile), StandardCharsets.UTF_8))) {
+            writer.print(safeContent);
             writer.flush();
         }
 

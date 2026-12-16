@@ -28,6 +28,11 @@ The project employs a dual-testing strategy:
 | Duplicate Account ID | `AccountManager` | Integrity | Two accounts with `ACC_001` | Second account rejected (`false`), count unchanged | [x] |
 | O(1) Account Retrieval | `AccountManager` | Lookup | Find `ACC_002` via HashMap | Returns account in $O(1)$ time complexity | [x] |
 | Account Deletion | `AccountManager` | Mutation | Remove `ACC_001` | Removed from List, Map, and Set; count decremented | [x] |
+| Account Update | `AccountManager` | Mutation | Update `ACC_001` fields | Updated in List and Map, order preserved | [x] |
+| AnalysisService CRUD & Stale Cache | `AnalysisService` | Service | Update/delete registered account | Stale cached `AnalysisResult` cleared safely | [x] |
+| Database Failure Handling | `AccountManager` | Resilience | Unreachable DB / missing driver | Returns `false` / throws `SQLException`, collections untouched | [x] |
+| MySQL JDBC Integration | `AccountManager` | Integration | Live MySQL 8.0 + Connector/J | Executes when MySQL + driver are available (`[SKIP]` otherwise) | [ ] |
+| Analysis Statistics & Audits | `RiskStatisticsCalculator` | Analytics | Batch summary and per-rule audits | Exact counts, percentages, avg/min/max, rule rates | [x] |
 | Young Account Flag | `NewAccountRule` | Threshold | Age = 10 days ($< 30$) | Rule triggered (+15 points) | [x] |
 | Boundary Account Age | `NewAccountRule` | Boundary | Age = 30 days | Rule NOT triggered | [x] |
 | Repetitive Comments | `RepetitiveCommentRule` | Threshold | 18 repeated / 20 total (90%) | Rule triggered (+20 points) | [x] |
@@ -95,7 +100,13 @@ mvn clean test
 [PASS] Sequential vs Multithreaded Parallel Consistency
 [PASS] CSVReader Parsing & Malformed Line Resilience
 [PASS] ReportGenerator CSV and TXT Export
+[PASS] AccountManager Update & Clear
+[PASS] CSVReader Write & Reload Persistence
+[PASS] AnalysisService CRUD & Stale Cache Cleanup
+[PASS] RiskStatisticsCalculator Summary & Rule Audits
+[PASS] Database Failure Handling & Collection Consistency
+[SKIP] MySQL JDBC Integration (when MySQL server or Connector/J JAR is unavailable)
 ===============================================================
-TEST SUITE SUMMARY: 15 PASSED, 0 FAILED
+TEST SUITE SUMMARY: 20 PASSED, 0 FAILED
 ===============================================================
 ```

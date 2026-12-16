@@ -25,9 +25,10 @@ out/
 Thumbs.db
 Desktop.ini
 
+# Local database credentials (keep real passwords out of GitHub)
+db.properties
+
 # Generated reports during testing (preserve directory structure)
 reports/*.csv
 reports/*.txt
 !reports/.gitkeep
-
-target/

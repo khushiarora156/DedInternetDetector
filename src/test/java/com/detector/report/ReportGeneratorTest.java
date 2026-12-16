@@ -81,7 +81,20 @@ public class ReportGeneratorTest {
         assertTrue(reportText.contains("AUDIT REPORT"));
         assertTrue(reportText.contains("RISK DISTRIBUTION SUMMARY"));
         assertTrue(reportText.contains("HIGH RISK"));
+        assertTrue(reportText.contains("Score Statistics"));
         assertTrue(reportText.contains("bot1"));
         assertTrue(reportText.contains("IMPORTANT ETHICAL NOTICE & DISCLAIMER"));
+    }
+
+    @Test
+    @DisplayName("Should safely generate reports when results list is empty")
+    void testEmptyResultsReportGeneration() throws IOException {
+        ReportGenerator generator = new ReportGenerator(tempDir.toString());
+
+        File csvFile = generator.generateCsvReport(Collections.emptyList());
+        File txtFile = generator.generateTxtReport(Collections.emptyList());
+
+        assertTrue(csvFile.exists() && csvFile.length() > 0);
+        assertTrue(txtFile.exists() && txtFile.length() > 0);
     }
 }

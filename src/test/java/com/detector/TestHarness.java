@@ -1,6 +1,8 @@
 package com.detector;
 
 import com.detector.analysis.*;
+import com.detector.analytics.RiskDistributionSummary;
+import com.detector.analytics.RiskStatisticsCalculator;
 import com.detector.input.CSVReader;
 import com.detector.manager.AccountManager;
 import com.detector.model.*;
@@ -12,6 +14,7 @@ import com.detector.validation.ValidationResult;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.PrintWriter;
+import java.sql.SQLException;
 import java.util.*;
 
 /**
@@ -43,6 +46,12 @@ public class TestHarness {
         runTest("Sequential vs Multithreaded Parallel Consistency", TestHarness::testMultithreadingConsistency);
         runTest("CSVReader Parsing & Malformed Line Resilience", TestHarness::testCSVReader);
         runTest("ReportGenerator CSV and TXT Export", TestHarness::testReportGenerator);
+        runTest("AccountManager Update & Clear", TestHarness::testAccountManagerUpdateAndClear);
+        runTest("CSVReader Write & Reload Persistence", TestHarness::testCsvWriteAndReload);
+        runTest("AnalysisService CRUD & Stale Cache Cleanup", TestHarness::testAnalysisServiceCrudAndCacheCleanup);
+        runTest("RiskStatisticsCalculator Summary & Rule Audits", TestHarness::testAnalysisStatisticsAndAudits);
+        runTest("Database Failure Handling & Collection Consistency", TestHarness::testDatabaseFailureConsistency);
+        testMySqlJdbcIntegrationIfAvailable();
 
         System.out.println("===============================================================");
         System.out.printf("TEST SUITE SUMMARY: %d PASSED, %d FAILED%n", totalPassed, totalFailed);
@@ -345,5 +354,161 @@ public class TestHarness {
         } catch (Exception e) {
             throw new RuntimeException("ReportGenerator test failed: " + e.getMessage(), e);
         }
+    }
+
+    private static void testAccountManagerUpdateAndClear() {
+        AccountManager mgr = new AccountManager();
+        AccountActivity act = new AccountActivity(10, 2, 0, 5, 1);
+        SocialMediaAccount acc1 = new SocialMediaAccount("ACC_01", "alice", 500, 100, 50, 200, act);
+        SocialMediaAccount acc2 = new SocialMediaAccount("ACC_02", "bob", 800, 200, 75, 300, act);
+        mgr.addAccount(acc1);
+        mgr.addAccount(acc2);
+
+        SocialMediaAccount updated = new SocialMediaAccount("ACC_01", "alice_new", 1200, 110, 60, 210, act);
+        assertTrue(mgr.updateAccount(updated), "Existing account should update");
+        assertEquals("alice_new", mgr.findAccountById("ACC_01").get().getUsername(), "Updated username");
+        assertEquals(1200, mgr.findAccountById("ACC_01").get().getFollowers(), "Updated followers");
+        assertEquals("ACC_01", mgr.getAllAccounts().get(0).getAccountId(), "Order preserved");
+
+        SocialMediaAccount missing = new SocialMediaAccount("ACC_99", "ghost", 10, 10, 1, 5, act);
+        assertFalse(mgr.updateAccount(missing), "Missing account update should return false");
+
+        mgr.clear();
+        assertEquals(0, mgr.getAccountCount(), "Clear should empty accounts");
+    }
+
+    private static void testCsvWriteAndReload() {
+        try {
+            File tempCsv = File.createTempFile("persist_accounts", ".csv");
+            tempCsv.deleteOnExit();
+
+            CSVReader reader = new CSVReader();
+            SocialMediaAccount a1 = new SocialMediaAccount("ACC_10", "alpha", 1000, 200, 30, 180,
+                    new AccountActivity(25.5, 4.5, 1, 10, 2));
+            SocialMediaAccount a2 = new SocialMediaAccount("ACC_20", "beta", 50, 1500, 10, 8,
+                    new AccountActivity(10.0, 2.0, 18, 20, 25));
+
+            reader.writeAccountsToCSV(Arrays.asList(a1, a2), tempCsv);
+            CSVReader.CSVImportResult reloaded = reader.readAccountsFromCSV(tempCsv);
+
+            assertEquals(2, reloaded.getSuccessCount(), "2 accounts reloaded from CSV");
+            assertEquals(0, reloaded.getFailureCount(), "0 errors on reload");
+            assertEquals(25.5, reloaded.getAccounts().get(0).getActivity().getAverageLikes(), "Exact avgLikes preserved");
+        } catch (Exception e) {
+            throw new RuntimeException("CSV write & reload test failed: " + e.getMessage(), e);
+        }
+    }
+
+    private static void testAnalysisServiceCrudAndCacheCleanup() {
+        AnalysisService service = new AnalysisService();
+        SocialMediaAccount acc1 = new SocialMediaAccount("ACC_101", "user_one", 500, 100, 20, 200,
+                new AccountActivity(10.0, 2.0, 1, 10, 2));
+        SocialMediaAccount acc2 = new SocialMediaAccount("ACC_102", "bot_two", 10, 2000, 5, 5,
+                new AccountActivity(20.0, 5.0, 18, 20, 30));
+
+        assertTrue(service.registerAccount(acc1).isValid(), "Register acc1");
+        assertTrue(service.registerAccount(acc2).isValid(), "Register acc2");
+        service.analyzeAllSequential();
+        assertTrue(service.getResultForAccount("ACC_101").isPresent(), "Cached result present");
+
+        SocialMediaAccount edited = new SocialMediaAccount("ACC_101", "user_one_v2", 950, 120, 35, 220,
+                new AccountActivity(12.0, 3.0, 1, 10, 2));
+        assertTrue(service.updateAccount(edited).isValid(), "Update acc1");
+        assertFalse(service.getResultForAccount("ACC_101").isPresent(), "Stale cached result cleared on update");
+        assertTrue(service.deleteAccount("ACC_102"), "Delete acc2");
+        assertEquals(1, service.getAccountCount(), "Count after delete is 1");
+    }
+
+    private static void testAnalysisStatisticsAndAudits() {
+        AnalysisService service = new AnalysisService();
+        service.registerAccount(new SocialMediaAccount("ACC_01", "organic", 5000, 300, 100, 400,
+                new AccountActivity(50.0, 5.0, 1, 20, 2)));
+        service.registerAccount(new SocialMediaAccount("ACC_02", "bot_net", 20, 2000, 30, 10,
+                new AccountActivity(20.0, 10.0, 19, 20, 35)));
+
+        List<AnalysisResult> results = service.analyzeAllSequential();
+        RiskDistributionSummary summary = RiskStatisticsCalculator.calculateSummary(results);
+        List<RuleExecutionAudit> audits = RiskStatisticsCalculator.calculateRuleAudits(results, service.getActiveRules());
+
+        assertEquals(2, summary.getTotalAccounts(), "Total accounts = 2");
+        assertEquals(1, summary.getHighRiskCount(), "High risk count = 1");
+        assertEquals(1, summary.getLowRiskCount(), "Low risk count = 1");
+        assertEquals(0, summary.getMinScore(), "Min score = 0");
+        assertEquals(80, summary.getMaxScore(), "Max score = 80");
+        assertEquals(40.0, summary.getAverageScore(), "Average score = 40.0");
+        assertEquals(5, audits.size(), "5 rule audits calculated");
+        assertTrue(RiskStatisticsCalculator.calculateAverageTriggeredRules(results) > 0.0, "Average rules > 0");
+        assertFalse("None".equals(RiskStatisticsCalculator.findMostTriggeredRule(audits)), "Top rule found");
+    }
+
+    private static void testDatabaseFailureConsistency() {
+        AccountManager mgr = new AccountManager();
+        AccountActivity act = new AccountActivity(10, 2, 0, 5, 1);
+        SocialMediaAccount acc1 = new SocialMediaAccount("ACC_01", "alice", 500, 100, 50, 200, act);
+        SocialMediaAccount acc2 = new SocialMediaAccount("ACC_02", "bob", 800, 200, 75, 300, act);
+        assertTrue(mgr.addAccount(acc1), "Add acc1 in memory");
+
+        mgr.configureDatabase("jdbc:mysql://localhost:3399/dead_internet_detector?connectTimeout=500",
+                "invalid_user", "invalid_pass");
+        assertFalse(mgr.testConnection(), "Unreachable DB connection returns false");
+        assertTrue(mgr.getLastDatabaseError() != null, "Database error message captured");
+
+        boolean threwSql = false;
+        try {
+            mgr.loadAccountsFromDatabase();
+        } catch (SQLException e) {
+            threwSql = true;
+        }
+        assertTrue(threwSql, "loadAccountsFromDatabase throws SQLException on failure");
+
+        assertFalse(mgr.addAccount(acc2), "Failed DB insert returns false");
+        assertEquals(1, mgr.getAccountCount(), "Collections remain untouched after failed insert");
+
+        SocialMediaAccount edited = new SocialMediaAccount("ACC_01", "alice_fail", 10, 10, 1, 1, act);
+        assertFalse(mgr.updateAccount(edited), "Failed DB update returns false");
+        assertEquals("alice", mgr.findAccountById("ACC_01").get().getUsername(), "Original username preserved");
+
+        assertFalse(mgr.removeAccount("ACC_01"), "Failed DB delete returns false");
+        assertTrue(mgr.accountExists("ACC_01"), "Account remains in collections after failed delete");
+    }
+
+    private static void testMySqlJdbcIntegrationIfAvailable() {
+        AccountManager dbMgr = new AccountManager(true);
+        if (!dbMgr.testConnection()) {
+            System.out.printf("[SKIP] MySQL JDBC Integration (Live MySQL/driver unavailable: %s)%n",
+                    dbMgr.getLastDatabaseError());
+            return;
+        }
+
+        runTest("MySQL JDBC Connection & Full CRUD Lifecycle", () -> {
+            String testId = "TEST_HARNESS_DB";
+            try {
+                dbMgr.loadAccountsFromDatabase();
+                if (dbMgr.accountExists(testId)) {
+                    dbMgr.removeAccount(testId);
+                }
+
+                AccountActivity act = new AccountActivity(30.0, 5.0, 1, 10, 2);
+                SocialMediaAccount acc = new SocialMediaAccount(testId, "harness_db", 400, 80, 25, 120, act);
+                assertTrue(dbMgr.addAccount(acc), "Insert into MySQL");
+                assertFalse(dbMgr.addAccount(acc), "Duplicate ID rejected");
+                assertTrue(dbMgr.searchAccountInDatabase(testId).isPresent(), "Search in MySQL");
+
+                AccountManager reloadMgr = new AccountManager(true);
+                int count = reloadMgr.loadAccountsFromDatabase();
+                assertTrue(count >= 1, "Loaded DB rows into collections");
+                assertTrue(reloadMgr.findAccountById(testId).isPresent(), "Found in collections after load");
+
+                SocialMediaAccount updated = new SocialMediaAccount(testId, "harness_updated", 900, 90, 30, 130, act);
+                assertTrue(reloadMgr.updateAccount(updated), "Update in MySQL");
+                assertEquals("harness_updated", reloadMgr.searchAccountInDatabase(testId).get().getUsername(),
+                        "Updated username verified in MySQL");
+
+                assertTrue(reloadMgr.removeAccount(testId), "Delete from MySQL");
+                assertFalse(reloadMgr.searchAccountInDatabase(testId).isPresent(), "Deleted from MySQL");
+            } catch (SQLException e) {
+                throw new RuntimeException("MySQL JDBC integration test failed: " + e.getMessage(), e);
+            }
+        });
     }
 }

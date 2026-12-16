@@ -7,18 +7,27 @@ import com.detector.validation.ValidationResult;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Reads, parses, and validates social media account datasets from CSV files.
+ * Reads, parses, validates, and writes social media account datasets using CSV files.
  * Robustly handles missing lines, invalid formats, and skips header rows without crashing.
  */
 public class CSVReader {
     public static final int EXPECTED_COLUMN_COUNT = 11;
+    public static final String ACCOUNT_CSV_HEADER =
+            "accountId,username,followers,following,totalPosts,accountAgeDays,"
+            + "averageLikes,averageComments,repeatedComments,totalCommentsObserved,commentsInTenMinutes";
 
     private final CsvLineParser lineParser;
     private final AccountDataMapper dataMapper;
@@ -82,12 +91,16 @@ public class CSVReader {
         if (csvFile == null || !csvFile.exists()) {
             throw new IOException("CSV file not found: " + (csvFile != null ? csvFile.getPath() : "null"));
         }
+        if (csvFile.isDirectory()) {
+            throw new IOException("Expected a CSV file, but found a directory: " + csvFile.getPath());
+        }
 
         List<SocialMediaAccount> validAccounts = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         int lineNumber = 0;
 
-        try (BufferedReader reader = new BufferedReader(new FileReader(csvFile))) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(csvFile), StandardCharsets.UTF_8))) {
             String line;
             boolean isHeader = true;
 
@@ -126,6 +139,57 @@ public class CSVReader {
         }
 
         return new CSVImportResult(validAccounts, errors, lineNumber);
+    }
+
+    /**
+     * Writes a list of SocialMediaAccount objects to a CSV file using UTF-8 encoding.
+     * Creates parent directories automatically if they do not exist.
+     *
+     * @param accounts list of accounts to persist
+     * @param csvFile  destination CSV file
+     * @throws IOException if the file cannot be written
+     */
+    public void writeAccountsToCSV(List<SocialMediaAccount> accounts, File csvFile) throws IOException {
+        if (csvFile == null) {
+            throw new IOException("Target CSV file cannot be null.");
+        }
+        if (csvFile.isDirectory()) {
+            throw new IOException("Target CSV path is a directory: " + csvFile.getPath());
+        }
+
+        File parentDir = csvFile.getParentFile();
+        if (parentDir != null && !parentDir.exists()) {
+            if (!parentDir.mkdirs() && !parentDir.exists()) {
+                throw new IOException("Could not create parent directory: " + parentDir.getPath());
+            }
+        }
+
+        try (PrintWriter writer = new PrintWriter(
+                new OutputStreamWriter(new FileOutputStream(csvFile), StandardCharsets.UTF_8))) {
+            writer.println(ACCOUNT_CSV_HEADER);
+
+            if (accounts != null) {
+                for (SocialMediaAccount acc : accounts) {
+                    if (acc == null) {
+                        continue;
+                    }
+                    AccountActivity act = acc.getActivity() != null ? acc.getActivity() : new AccountActivity();
+                    writer.printf(Locale.US, "%s,%s,%d,%d,%d,%d,%s,%s,%d,%d,%d%n",
+                            acc.getAccountId(),
+                            acc.getUsername(),
+                            acc.getFollowers(),
+                            acc.getFollowing(),
+                            acc.getTotalPosts(),
+                            acc.getAccountAgeDays(),
+                            Double.toString(act.getAverageLikes()),
+                            Double.toString(act.getAverageComments()),
+                            act.getRepeatedComments(),
+                            act.getTotalCommentsObserved(),
+                            act.getCommentsInTenMinutes());
+                }
+            }
+            writer.flush();
+        }
     }
 
     /**

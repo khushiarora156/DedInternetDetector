@@ -23,23 +23,41 @@ com.detector/
 │   ├── DataValidator.java            # Defensive input validation rules
 │   └── ValidationResult.java         # Validation outcome DTO
 ├── manager/
-│   └── AccountManager.java           # In-memory storage & O(1) index management
+│   └── AccountManager.java           # MySQL JDBC CRUD + ArrayList, HashMap, HashSet sync
 ├── analysis/
 │   ├── DetectionRule.java            # Strategy interface for heuristics
+│   ├── BaseDetectionRule.java        # Shared base rule attributes
 │   ├── NewAccountRule.java           # Checks account age threshold
 │   ├── RepetitiveCommentRule.java    # Checks duplicate comment ratio
 │   ├── UnusualEngagementRule.java    # Checks engagement rate anomaly
 │   ├── RapidActivityRule.java        # Checks 10-minute burst comment frequency
 │   ├── SuspiciousFollowRatioRule.java# Checks following-to-follower disparity
 │   ├── RiskScoreCalculator.java      # Score summation, capping, & classification
+│   ├── RuleExecutionAudit.java       # Tracks rule evaluation and trigger statistics
+│   ├── RuleRegistry.java             # Rule catalog management
 │   └── RiskAnalyzer.java             # Orchestrates rule execution pipeline
+├── analytics/
+│   ├── RiskDistributionSummary.java  # Batch distribution and min/max/avg metrics
+│   └── RiskStatisticsCalculator.java # Calculates summaries and rule trigger audits
+├── filter/
+│   ├── RiskLevelFilter.java          # Predicate filter by RiskLevel
+│   ├── RiskScoreFilter.java          # Predicate filter by score range
+│   ├── TriggeredRuleFilter.java      # Predicate filter by rule name
+│   └── CompositeResultFilter.java    # AND/OR filter composition
 ├── service/
-│   └── AnalysisService.java          # Concurrency coordinator (ExecutorService)
+│   ├── AnalysisService.java          # CRUD persistence & concurrency coordinator (ExecutorService)
+│   └── BenchmarkResult.java          # Sequential vs. parallel timing telemetry
 ├── input/
-│   ├── CSVReader.java                # Fault-tolerant CSV file parsing
-│   └── ManualInput.java              # Interactive validated console input
+│   ├── CSVReader.java                # Fault-tolerant UTF-8 CSV reader & persistent writer
+│   ├── CsvLineParser.java            # CSV tokenization and header detection
+│   ├── AccountDataMapper.java        # Maps string tokens to domain objects
+│   └── ManualInput.java              # Interactive create & update console prompts
 └── report/
-    └── ReportGenerator.java          # CSV & TXT report generation
+    ├── ReportGenerator.java          # CSV & TXT report generation coordinator
+    ├── CsvReportFormatter.java       # CSV report formatter
+    ├── TxtReportFormatter.java       # TXT audit report formatter
+    ├── ReportMetadata.java           # Report timestamp & metadata
+    └── ReportWriter.java             # Safe UTF-8 file persistence for reports
 ```
 
 ---

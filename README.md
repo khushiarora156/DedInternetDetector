@@ -17,10 +17,11 @@ Unchecked automated activity distorts public discourse, manipulates market senti
 ## 2. Project Objectives
 
 - **Automated Anomaly Detection**: Identify bot-like patterns including hyper-velocity burst commenting, copy-pasted comments, unnatural follower/following ratios, and synthetic engagement rates.
-- **Explainable Scoring**: Compute a normalized risk score between $0$ and $100$ where every point is directly attributable to explicit, inspectable heuristic rules.
+- **Full Account CRUD & MySQL JDBC Storage**: Create, read, search, update, and delete social media accounts backed by MySQL 8.0 via standard JDBC, automatically loading saved database records into Java Collections at startup.
+- **Explainable Scoring & Statistics**: Compute a normalized risk score between $0$ and $100$ where every point is directly attributable to explicit heuristic rules, alongside batch statistics (average, min/max, suspicious %, and per-rule trigger audits).
 - **Academic Rigor**: Serve as a high-quality showcase of Java concepts for undergraduate computer science pair/team programming, code defense, and viva examinations.
 - **High Performance**: Utilize Java's `ExecutorService` and `Callable` concurrency framework to process account datasets simultaneously across multiple CPU threads.
-- **Zero External Dependencies**: Operates entirely offline with standard Java standard libraries, requiring no external databases, web servers, or third-party web scraping APIs.
+- **Offline CSV Support & Reporting**: Import external CSV datasets and export formatted CSV and TXT audit reports without relying on social media scraping APIs.
 
 ---
 
@@ -37,11 +38,12 @@ Unchecked automated activity distorts public discourse, manipulates market senti
 
 ## 4. Technologies Used
 
-- **Language**: Java (Target: Java 21+ / Verified on JDK 26.0.1)
+- **Language**: Java (Target: Java 21+)
+- **Database**: MySQL 8.0 + MySQL Connector/J (`com.mysql:mysql-connector-j:8.4.0`) via standard JDBC (`java.sql`)
 - **Build System**: Apache Maven (`pom.xml`)
 - **Unit Testing Framework**: JUnit 5 (Jupiter Engine 5.10.2) + Built-in Standalone Test Harness
 - **Concurrency**: Java Concurrency Utilities (`java.util.concurrent.ExecutorService`, `Callable`, `Future`)
-- **Data Persistence & I/O**: Formatted CSV and TXT file export via `java.io` (`BufferedReader`, `PrintWriter`)
+- **Data Import & Report Export**: CSV dataset import and formatted CSV/TXT report export via `java.io` (`BufferedReader`, `PrintWriter`)
 - **Version Control**: Git & GitHub
 
 ---
@@ -54,8 +56,12 @@ Unchecked automated activity distorts public discourse, manipulates market senti
   java -version
   javac -version
   ```
+- **MySQL 8.0**: MySQL Community Server 8.0 running locally on port `3306`. Verify via:
+  ```powershell
+  mysql --version
+  ```
 - **Operating System**: Windows 10/11, macOS, or Linux.
-- **Optional**: Apache Maven (3.8+). If Maven is not installed on your system `PATH`, you can compile, test, and run the project directly using standard Java commands or the included helper scripts.
+- **Apache Maven (3.8+)**: Recommended for resolving `mysql-connector-j` and running JUnit 5 tests (`mvn clean test`). If Maven is not on `PATH`, you can still compile and run `TestHarness` directly using `javac`/`java` or `.\test.ps1` (with MySQL Connector/J JAR on the classpath when connecting to MySQL).
 
 ---
 
@@ -67,7 +73,7 @@ Unchecked automated activity distorts public discourse, manipulates market senti
    ```powershell
    .\test.ps1
    ```
-   *(Executes 15 comprehensive unit and edge case tests)*
+   *(Executes 19 comprehensive unit and edge case tests)*
 
 2. **Launch the Console Application**:
    ```powershell
@@ -118,7 +124,7 @@ Unchecked automated activity distorts public discourse, manipulates market senti
 ```
 src/main/java/com/detector/
 ├── main/
-│   └── Main.java                       # Console loop & 12-option interactive menu
+│   └── Main.java                       # Console loop, auto-load & 15-option interactive menu
 ├── model/
 │   ├── SocialMediaAccount.java         # Encapsulated account profile entity
 │   ├── AccountActivity.java            # Observed comment & engagement metrics
@@ -128,23 +134,41 @@ src/main/java/com/detector/
 │   ├── DataValidator.java              # Central validation rules & regex
 │   └── ValidationResult.java           # Success/failure diagnostic DTO
 ├── manager/
-│   └── AccountManager.java             # In-memory storage (ArrayList, HashMap, HashSet)
+│   └── AccountManager.java             # MySQL JDBC CRUD + ArrayList, HashMap, HashSet sync
 ├── analysis/
 │   ├── DetectionRule.java              # Strategy interface for heuristics
+│   ├── BaseDetectionRule.java          # Abstract base rule with shared fields
 │   ├── NewAccountRule.java             # Flags young accounts (< 30 days)
 │   ├── RepetitiveCommentRule.java      # Flags repeated comments (>= 50%, min 5 sample)
 │   ├── UnusualEngagementRule.java      # Flags anomalous engagement (>= 25%)
 │   ├── RapidActivityRule.java          # Flags burst commenting (> 20 / 10m)
 │   ├── SuspiciousFollowRatioRule.java  # Flags follow churners (>= 10x, min 150 following)
 │   ├── RiskScoreCalculator.java        # Point aggregation, cap at 100, classification
+│   ├── RuleExecutionAudit.java         # Tracks per-rule evaluation & trigger statistics
+│   ├── RuleRegistry.java               # Rule catalog lookup and registration
 │   └── RiskAnalyzer.java               # Pipeline orchestrator
+├── analytics/
+│   ├── RiskDistributionSummary.java    # Batch risk counts, percentages & min/max/avg scores
+│   └── RiskStatisticsCalculator.java   # Calculates batch summaries and per-rule audits
+├── filter/
+│   ├── RiskLevelFilter.java            # Filters results by RiskLevel
+│   ├── RiskScoreFilter.java            # Filters results by score range
+│   ├── TriggeredRuleFilter.java        # Filters results by triggered rule name
+│   └── CompositeResultFilter.java      # Combines filters with AND/OR logic
 ├── service/
-│   └── AnalysisService.java            # Sequential & multithreaded ExecutorService coordinator
+│   ├── AnalysisService.java            # CRUD orchestration, sequential & parallel ExecutorService
+│   └── BenchmarkResult.java            # Sequential vs. parallel timing telemetry
 ├── input/
-│   ├── CSVReader.java                  # Header-skipping, fault-tolerant CSV parser
-│   └── ManualInput.java                # Validated terminal prompt reader
+│   ├── CSVReader.java                  # UTF-8 CSV reader & persistent CSV writer
+│   ├── CsvLineParser.java              # CSV row splitting & header detection
+│   ├── AccountDataMapper.java          # Maps CSV tokens into SocialMediaAccount
+│   └── ManualInput.java                # Interactive create & update console prompts
 └── report/
-    └── ReportGenerator.java            # Exports formatted CSV & TXT audit reports
+    ├── ReportGenerator.java            # Coordinates CSV & TXT audit report export
+    ├── CsvReportFormatter.java         # Formats AnalysisResults into CSV rows
+    ├── TxtReportFormatter.java         # Formats human-readable TXT audit reports
+    ├── ReportMetadata.java             # Report timestamps & application metadata
+    └── ReportWriter.java               # Safe UTF-8 file persistence for reports
 ```
 
 For full architectural diagrams and OOP pattern details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -192,6 +216,7 @@ For column constraints and behavioral profiles, see [`data/README.md`](data/READ
         DEAD INTERNET & FAKE ENGAGEMENT DETECTOR            
    Auditing Social Media Accounts for Bot Activity Patterns 
 ============================================================
+[✓] Connected to MySQL. Loaded 16 account(s) into memory collections.
 
 ========================================
  DEAD INTERNET & FAKE ENGAGEMENT DETECTOR
@@ -200,40 +225,32 @@ For column constraints and behavioral profiles, see [`data/README.md`](data/READ
  2. Import Accounts from CSV
  3. View All Accounts
  4. Search Account by ID
- 5. Analyze All Accounts
- 6. Analyze Accounts in Parallel
- 7. View Ranked Accounts
- 8. View High-Risk Accounts
- 9. Generate CSV Report
-10. Generate TXT Report
-11. View Detection Rules
-12. Exit
+ 5. Update Account
+ 6. Delete Account
+ 7. Analyze All Accounts (Sequential)
+ 8. Analyze Accounts in Parallel
+ 9. View Analysis Statistics
+10. View Ranked Accounts
+11. View High-Risk Accounts
+12. Generate CSV Report
+13. Generate TXT Report
+14. View Detection Rules
+15. Exit
 ========================================
-Enter your choice (1-12): 2
-Enter CSV file path [default: data/accounts.csv]: 
-
-[*] Reading accounts from 'accounts.csv'...
-
----------------- CSV IMPORT SUMMARY ----------------
-  Lines Processed      : 17
-  Parsed Successfully  : 16
-  Registered (New)     : 16
-  Duplicates Skipped   : 0
-  Malformed / Failed   : 0
-----------------------------------------------------
-
-Enter your choice (1-12): 6
+Enter your choice (1-15): 8
 Enter number of worker threads [default: 4, available CPUs: 8]: 4
 [*] Running parallel analysis with 4 worker thread(s) on 16 accounts...
 [✓] Parallel analysis completed in 4 ms using ExecutorService!
 
 ---------------- QUICK SUMMARY ----------------
-  HIGH RISK   (Score 60-100) : 4
-  MEDIUM RISK (Score 30-59)  : 1
-  LOW RISK    (Score 00-29)  : 11
+  Accounts Analyzed          : 16
+  HIGH RISK   (Score 60-100) : 4 (25.0%)
+  MEDIUM RISK (Score 30-59)  : 1 (6.3%)
+  LOW RISK    (Score 00-29)  : 11 (68.8%)
+  Average / Min / Max Score  : 29.06 / 0 / 80
 -----------------------------------------------
 
-Enter your choice (1-12): 8
+Enter your choice (1-15): 11
 ================================================================================
           HIGH-RISK ACCOUNTS DETECTED (4 ACCOUNT(S))
 ================================================================================
@@ -268,3 +285,71 @@ Detailed git branch strategies and peer-review workflows can be found in [`docs/
 ## 12. Verification & Testing Reference
 
 Full test plan, edge case verification, and test run logs are located in [`docs/TESTING.md`](docs/TESTING.md).
+
+---
+
+## 13. MySQL 8.0 & JDBC Integration (Viva Reference)
+
+### Why MySQL Is Used
+- In-memory Java collections (`ArrayList`, `HashMap`, `HashSet`) lose data when the JVM stops.
+- **MySQL 8.0** provides durable, structured, relational storage in the `dead_internet_detector.social_media_accounts` table with `account_id` enforced as the `PRIMARY KEY`, while CSV remains available for importing external datasets and exporting audit reports.
+
+### What JDBC Is & How Java Connects to MySQL
+- **JDBC (Java Database Connectivity)** is the standard Java API (`java.sql`) for connecting to relational databases, executing parameterized SQL queries, and reading results.
+- Java loads **MySQL Connector/J** (`com.mysql:mysql-connector-j:8.4.0` in `pom.xml`) and opens connections in `AccountManager.getConnection()`.
+
+### Core JDBC Components Used (`AccountManager.java`)
+- **`DriverManager`**: Locates the MySQL JDBC driver matching the `jdbc:mysql://...` URL and opens a database session via `DriverManager.getConnection(dbUrl, dbUser, dbPassword)`.
+- **`Connection`**: Represents the active network/database session to MySQL. Closed automatically using `try-with-resources`.
+- **`PreparedStatement`**: Precompiles SQL statements with `?` placeholders (for `INSERT`, `SELECT`, `UPDATE`, `DELETE`), preventing SQL injection and cleanly binding Java types (`setString`, `setInt`, `setDouble`).
+- **`ResultSet`**: Cursor returned by `stmt.executeQuery()` that iterates row-by-row (`while (rs.next())`) so `mapResultSetToAccount(rs)` can rebuild `SocialMediaAccount` and `AccountActivity` objects.
+
+### How CRUD & Collections Interact
+- **Startup Load (`READ`)**: `AccountManager.loadAccountsFromDatabase()` runs `SELECT ... FROM social_media_accounts` and populates `ArrayList` (ordered display), `HashMap` ($O(1)$ ID lookup), and `HashSet` (duplicate prevention).
+- **Create (`INSERT`)**: `addAccount()` checks `registeredIds`, executes `INSERT INTO social_media_accounts ...`, and only adds to the three collections if the MySQL insert succeeds.
+- **Search (`SELECT ... WHERE account_id = ?`)**: `findAccountById()` checks `HashMap` first for $O(1)$ speed and falls back to `searchAccountInDatabase()` if needed.
+- **Update (`UPDATE`)**: `updateAccount()` runs `UPDATE ... WHERE account_id = ?` first and updates `HashMap` and `ArrayList` only after MySQL confirms the update.
+- **Delete (`DELETE`)**: `removeAccount()` runs `DELETE FROM social_media_accounts WHERE account_id = ?` first and removes from the collections only after MySQL succeeds.
+- **Consistency Guarantee**: If any SQL operation throws `SQLException`, collections are left untouched so memory never diverges from the database.
+- **Analysis Independence**: Sequential and parallel (`ExecutorService`) analysis continue running purely over Java Collections after accounts are loaded from MySQL.
+
+### Executing `database_setup.sql` (Windows)
+Run the SQL script in Windows PowerShell or Command Prompt to create `dead_internet_detector` and `social_media_accounts`:
+```powershell
+mysql -u root -p < database_setup.sql
+```
+Verify the table in MySQL:
+```powershell
+mysql -u root -p -e "USE dead_internet_detector; DESCRIBE social_media_accounts;"
+```
+
+### Configuring Database Credentials (No Hardcoded Passwords)
+Credentials can be supplied in any of three ways (highest priority first):
+1. **Java System Properties**:
+   ```powershell
+   java -Ddb.url="jdbc:mysql://localhost:3306/dead_internet_detector?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" -Ddb.user=root -Ddb.password=YOUR_PASSWORD -cp "target/classes;path/to/mysql-connector-j-8.4.0.jar" com.detector.main.Main
+   ```
+2. **Environment Variables (Windows PowerShell)**:
+   ```powershell
+   $env:DB_URL = "jdbc:mysql://localhost:3306/dead_internet_detector?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+   $env:DB_USER = "root"
+   $env:DB_PASSWORD = "YOUR_PASSWORD"
+   ```
+3. **Local `db.properties` file** (ignored by Git via `.gitignore`):
+   ```powershell
+   Copy-Item db.properties.example db.properties
+   ```
+   Edit `db.properties` with your local `db.user` and `db.password`.
+
+### Running the Application on Windows
+- **With Maven**:
+  ```powershell
+  mvn clean test
+  mvn exec:java -Dexec.mainClass="com.detector.main.Main"
+  ```
+- **With `javac` / `java`** (including `mysql-connector-j-8.4.0.jar` on the classpath):
+  ```powershell
+  New-Item -ItemType Directory -Force -Path target/classes
+  javac -d target/classes (Get-ChildItem -Path src/main/java -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+  java -cp "target/classes;C:\path\to\mysql-connector-j-8.4.0.jar" com.detector.main.Main
+  ```
